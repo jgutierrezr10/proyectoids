@@ -468,6 +468,8 @@ const u8 gInitialMovementTypeFacingDirections[] = {
 #define OBJ_EVENT_PAL_TAG_LUGIA                   0x1121
 #define OBJ_EVENT_PAL_TAG_RS_BRENDAN              0x1122
 #define OBJ_EVENT_PAL_TAG_RS_MAY                  0x1123
+#define OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN          0x1124
+#define OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN_REFLECTION 0x1125
 #define OBJ_EVENT_PAL_TAG_NONE                    0x11FF
 
 #include "data/object_events/object_event_graphics_info_pointers.h"
@@ -514,6 +516,8 @@ static const struct SpritePalette sObjectEventSpritePalettes[] = {
     {gObjectEventPal_Lugia,                 OBJ_EVENT_PAL_TAG_LUGIA},
     {gObjectEventPal_RubySapphireBrendan,   OBJ_EVENT_PAL_TAG_RS_BRENDAN},
     {gObjectEventPal_RubySapphireMay,       OBJ_EVENT_PAL_TAG_RS_MAY},
+    {gObjectEventPal_CustomBrendan,         OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN},
+    {gObjectEventPal_CustomBrendanReflection, OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN_REFLECTION},
 #ifdef BUGFIX
     {NULL,                                  OBJ_EVENT_PAL_TAG_NONE},
 #else
@@ -527,6 +531,13 @@ static const u16 sReflectionPaletteTags_Brendan[] = {
     OBJ_EVENT_PAL_TAG_BRENDAN_REFLECTION,
     OBJ_EVENT_PAL_TAG_BRENDAN_REFLECTION,
     OBJ_EVENT_PAL_TAG_BRENDAN_REFLECTION,
+};
+
+static const u16 sReflectionPaletteTags_CustomBrendan[] = {
+    OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN_REFLECTION,
+    OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN_REFLECTION,
+    OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN_REFLECTION,
+    OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN_REFLECTION,
 };
 
 static const u16 sReflectionPaletteTags_May[] = {
@@ -545,6 +556,7 @@ static const u16 sReflectionPaletteTags_PlayerUnderwater[] = {
 
 static const struct PairedPalettes sPlayerReflectionPaletteSets[] = {
     {OBJ_EVENT_PAL_TAG_BRENDAN,           sReflectionPaletteTags_Brendan},
+    {OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN,    sReflectionPaletteTags_CustomBrendan},
     {OBJ_EVENT_PAL_TAG_MAY,               sReflectionPaletteTags_May},
     {OBJ_EVENT_PAL_TAG_PLAYER_UNDERWATER, sReflectionPaletteTags_PlayerUnderwater},
     {OBJ_EVENT_PAL_TAG_NONE,              NULL},
@@ -629,6 +641,7 @@ static const u16 sReflectionPaletteTags_RedLeaf[] = {
 
 static const struct PairedPalettes sSpecialObjectReflectionPaletteSets[] = {
     {OBJ_EVENT_PAL_TAG_BRENDAN,          sReflectionPaletteTags_Brendan},
+    {OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN,   sReflectionPaletteTags_CustomBrendan},
     {OBJ_EVENT_PAL_TAG_MAY,              sReflectionPaletteTags_May},
     {OBJ_EVENT_PAL_TAG_QUINTY_PLUMP,     sReflectionPaletteTags_QuintyPlump},
     {OBJ_EVENT_PAL_TAG_TRUCK,            sReflectionPaletteTags_Truck},
@@ -1911,6 +1924,33 @@ static void SetBerryTreeGraphics(struct ObjectEvent *objectEvent, struct Sprite 
     }
 }
 
+static const struct ObjectEventGraphicsInfo *GetCustomBrendanGraphicsInfo(u8 graphicsId)
+{
+    switch (graphicsId)
+    {
+    case OBJ_EVENT_GFX_BRENDAN_NORMAL:
+        return &gObjectEventGraphicsInfo_CustomBrendanNormal;
+    case OBJ_EVENT_GFX_BRENDAN_MACH_BIKE:
+        return &gObjectEventGraphicsInfo_CustomBrendanMachBike;
+    case OBJ_EVENT_GFX_BRENDAN_ACRO_BIKE:
+        return &gObjectEventGraphicsInfo_CustomBrendanAcroBike;
+    case OBJ_EVENT_GFX_BRENDAN_SURFING:
+        return &gObjectEventGraphicsInfo_CustomBrendanSurfing;
+    case OBJ_EVENT_GFX_BRENDAN_FIELD_MOVE:
+        return &gObjectEventGraphicsInfo_CustomBrendanFieldMove;
+    case OBJ_EVENT_GFX_BRENDAN_UNDERWATER:
+        return &gObjectEventGraphicsInfo_CustomBrendanUnderwater;
+    case OBJ_EVENT_GFX_BRENDAN_FISHING:
+        return &gObjectEventGraphicsInfo_CustomBrendanFishing;
+    case OBJ_EVENT_GFX_BRENDAN_WATERING:
+        return &gObjectEventGraphicsInfo_CustomBrendanWatering;
+    case OBJ_EVENT_GFX_BRENDAN_DECORATING:
+        return &gObjectEventGraphicsInfo_CustomBrendanDecorating;
+    default:
+        return NULL;
+    }
+}
+
 const struct ObjectEventGraphicsInfo *GetObjectEventGraphicsInfo(u8 graphicsId)
 {
     u8 bard;
@@ -1922,6 +1962,14 @@ const struct ObjectEventGraphicsInfo *GetObjectEventGraphicsInfo(u8 graphicsId)
     {
         bard = GetCurrentMauvilleOldMan();
         return gMauvilleOldManGraphicsInfoPointers[bard];
+    }
+
+    if (gSaveBlock2Ptr->optionsPlayerSkin == OPTIONS_PLAYER_SKIN_CUSTOM)
+    {
+        const struct ObjectEventGraphicsInfo *customInfo = GetCustomBrendanGraphicsInfo(graphicsId);
+
+        if (customInfo != NULL)
+            return customInfo;
     }
 
     if (graphicsId >= NUM_OBJ_EVENT_GFX)
@@ -2539,11 +2587,22 @@ void InitObjectEventPalettes(u8 reflectionType)
     {
         PatchObjectPaletteRange(sObjectPaletteTagSets[sCurrentReflectionType], PALSLOT_PLAYER, PALSLOT_NPC_4_REFLECTION + 1);
     }
+
+    if (gSaveBlock2Ptr->playerGender == MALE && gSaveBlock2Ptr->optionsPlayerSkin == OPTIONS_PLAYER_SKIN_CUSTOM)
+        LoadPlayerObjectReflectionPalette(OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN, PALSLOT_PLAYER);
 }
 
 u16 GetObjectPaletteTag(u8 palSlot)
 {
     u8 i;
+
+    if (gSaveBlock2Ptr->playerGender == MALE && gSaveBlock2Ptr->optionsPlayerSkin == OPTIONS_PLAYER_SKIN_CUSTOM)
+    {
+        if (palSlot == PALSLOT_PLAYER)
+            return OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN;
+        if (palSlot == PALSLOT_PLAYER_REFLECTION)
+            return OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN_REFLECTION;
+    }
 
     if (palSlot < PALSLOT_NPC_SPECIAL)
         return sObjectPaletteTagSets[sCurrentReflectionType][palSlot];
