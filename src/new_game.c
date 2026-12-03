@@ -96,7 +96,9 @@ static void SetDefaultOptions(void)
     gSaveBlock2Ptr->optionsBattleStyle = OPTIONS_BATTLE_STYLE_SHIFT;
     gSaveBlock2Ptr->optionsBattleSceneOff = FALSE;
     gSaveBlock2Ptr->regionMapZoom = FALSE;
-    gSaveBlock2Ptr->optionsPlayerSkin = OPTIONS_PLAYER_SKIN_BRENDAN;
+    gSaveBlock2Ptr->optionsPlayerSkin = (gSaveBlock2Ptr->playerGender == MALE)
+        ? OPTIONS_PLAYER_SKIN_CUSTOM
+        : OPTIONS_PLAYER_SKIN_BRENDAN;
 }
 
 static void ClearPokedexFlags(void)
