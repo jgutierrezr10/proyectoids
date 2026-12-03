@@ -4750,7 +4750,7 @@ const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_CustomBrendanField
 
 const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_CustomBrendanUnderwater = {
     .tileTag = TAG_NONE,
-    .paletteTag = OBJ_EVENT_PAL_TAG_PLAYER_UNDERWATER,
+    .paletteTag = OBJ_EVENT_PAL_TAG_CUSTOM_BRENDAN,
     .reflectionPaletteTag = OBJ_EVENT_PAL_TAG_NONE,
     .size = 512,
     .width = 32,

@@ -8,6 +8,8 @@
 #include "palette.h"
 #include "scanline_effect.h"
 #include "sprite.h"
+#include "event_object_movement.h"
+#include "constants/event_objects.h"
 #include "strings.h"
 #include "task.h"
 #include "text.h"
@@ -25,6 +27,9 @@
 #define tWindowFrameType data[6]
 #define tPlayerSkin data[7]
 #define tScrollOffset data[8]
+#define tPreviewOpen data[9]
+#define tPreviewSpriteDefault data[10]
+#define tPreviewSpriteCustom data[11]
 
 #define VISIBLE_MENU_ITEMS 7
 
@@ -44,7 +49,8 @@ enum
 enum
 {
     WIN_HEADER,
-    WIN_OPTIONS
+    WIN_OPTIONS,
+    WIN_PREVIEW
 };
 
 static void Task_OptionMenuFadeIn(u8 taskId);
@@ -69,6 +75,14 @@ static void PlayerSkin_DrawChoices(u8 selection, u8 y);
 static void DrawHeaderText(void);
 static void DrawVisibleOptionMenu(u8 taskId);
 static void DrawBgWindowFrames(void);
+static const u8 *GetOptionMenuItems(void);
+static u8 GetOptionMenuItemCount(void);
+static void OpenSkinPreview(u8 taskId);
+static void CloseSkinPreview(u8 taskId);
+static void UpdateSkinPreview(u8 taskId);
+static void DrawSkinPreviewWindow(u8 taskId);
+static void InitSkinPreviewSprite(u8 taskId, u8 spriteId);
+static void SpriteCB_SkinPreview(struct Sprite *sprite);
 
 EWRAM_DATA static bool8 sArrowPressed = FALSE;
 
@@ -86,6 +100,29 @@ static const u8 *const sOptionMenuItemsNames[MENUITEM_COUNT] =
     [MENUITEM_FRAMETYPE]   = gText_Frame,
     [MENUITEM_PLAYERSKIN]  = gText_PlayerSkin,
     [MENUITEM_CANCEL]      = gText_OptionMenuCancel,
+};
+
+static const u8 sOptionMenuItemsMale[] =
+{
+    MENUITEM_TEXTSPEED,
+    MENUITEM_BATTLESCENE,
+    MENUITEM_BATTLESTYLE,
+    MENUITEM_SOUND,
+    MENUITEM_BUTTONMODE,
+    MENUITEM_FRAMETYPE,
+    MENUITEM_PLAYERSKIN,
+    MENUITEM_CANCEL,
+};
+
+static const u8 sOptionMenuItemsFemale[] =
+{
+    MENUITEM_TEXTSPEED,
+    MENUITEM_BATTLESCENE,
+    MENUITEM_BATTLESTYLE,
+    MENUITEM_SOUND,
+    MENUITEM_BUTTONMODE,
+    MENUITEM_FRAMETYPE,
+    MENUITEM_CANCEL,
 };
 
 static const struct WindowTemplate sOptionMenuWinTemplates[] =
@@ -107,6 +144,15 @@ static const struct WindowTemplate sOptionMenuWinTemplates[] =
         .height = 14,
         .paletteNum = 1,
         .baseBlock = 0x36
+    },
+    [WIN_PREVIEW] = {
+        .bg = 1,
+        .tilemapLeft = 3,
+        .tilemapTop = 4,
+        .width = 24,
+        .height = 12,
+        .paletteNum = 1,
+        .baseBlock = 0
     },
     DUMMY_WIN_TEMPLATE
 };
@@ -239,6 +285,10 @@ void CB2_InitOptionMenu(void)
         if (gTasks[taskId].tPlayerSkin >= OPTIONS_PLAYER_SKIN_COUNT)
             gTasks[taskId].tPlayerSkin = OPTIONS_PLAYER_SKIN_BRENDAN;
 
+        gTasks[taskId].tPreviewOpen = FALSE;
+        gTasks[taskId].tPreviewSpriteDefault = MAX_SPRITES;
+        gTasks[taskId].tPreviewSpriteCustom = MAX_SPRITES;
+
         DrawVisibleOptionMenu(taskId);
         HighlightOptionMenuItem(gTasks[taskId].tMenuSelection - gTasks[taskId].tScrollOffset);
 
@@ -261,10 +311,31 @@ static void Task_OptionMenuFadeIn(u8 taskId)
 
 static void Task_OptionMenuProcessInput(u8 taskId)
 {
+    const u8 *items = GetOptionMenuItems();
+    u8 count = GetOptionMenuItemCount();
+
+    if (gTasks[taskId].tPreviewOpen)
+    {
+        if (JOY_NEW(DPAD_LEFT | DPAD_RIGHT))
+        {
+            gTasks[taskId].tPlayerSkin ^= 1;
+            UpdateSkinPreview(taskId);
+        }
+        else if (JOY_NEW(A_BUTTON | B_BUTTON))
+        {
+            CloseSkinPreview(taskId);
+        }
+        return;
+    }
+
     if (JOY_NEW(A_BUTTON))
     {
-        if (gTasks[taskId].tMenuSelection == MENUITEM_CANCEL)
+        u8 item = items[gTasks[taskId].tMenuSelection];
+
+        if (item == MENUITEM_CANCEL)
             gTasks[taskId].func = Task_OptionMenuSave;
+        else if (item == MENUITEM_PLAYERSKIN)
+            OpenSkinPreview(taskId);
     }
     else if (JOY_NEW(B_BUTTON))
     {
@@ -277,7 +348,7 @@ static void Task_OptionMenuProcessInput(u8 taskId)
         if (gTasks[taskId].tMenuSelection > 0)
             gTasks[taskId].tMenuSelection--;
         else
-            gTasks[taskId].tMenuSelection = MENUITEM_CANCEL;
+            gTasks[taskId].tMenuSelection = count - 1;
 
         if (gTasks[taskId].tMenuSelection < gTasks[taskId].tScrollOffset)
             gTasks[taskId].tScrollOffset = gTasks[taskId].tMenuSelection;
@@ -293,7 +364,7 @@ static void Task_OptionMenuProcessInput(u8 taskId)
     {
         s16 prevScroll = gTasks[taskId].tScrollOffset;
 
-        if (gTasks[taskId].tMenuSelection < MENUITEM_CANCEL)
+        if (gTasks[taskId].tMenuSelection < count - 1)
             gTasks[taskId].tMenuSelection++;
         else
             gTasks[taskId].tMenuSelection = 0;
@@ -313,7 +384,7 @@ static void Task_OptionMenuProcessInput(u8 taskId)
         u8 previousOption;
         u8 y = (gTasks[taskId].tMenuSelection - gTasks[taskId].tScrollOffset) * 16;
 
-        switch (gTasks[taskId].tMenuSelection)
+        switch (items[gTasks[taskId].tMenuSelection])
         {
         case MENUITEM_TEXTSPEED:
             previousOption = gTasks[taskId].tTextSpeed;
@@ -667,6 +738,125 @@ static void PlayerSkin_DrawChoices(u8 selection, u8 y)
     DrawOptionMenuChoice(gText_PlayerSkinCustom, GetStringRightAlignXOffset(FONT_NORMAL, gText_PlayerSkinCustom, 198), y, styles[1]);
 }
 
+static const u8 *GetOptionMenuItems(void)
+{
+    if (gSaveBlock2Ptr->playerGender == MALE)
+        return sOptionMenuItemsMale;
+    return sOptionMenuItemsFemale;
+}
+
+static u8 GetOptionMenuItemCount(void)
+{
+    if (gSaveBlock2Ptr->playerGender == MALE)
+        return ARRAY_COUNT(sOptionMenuItemsMale);
+    return ARRAY_COUNT(sOptionMenuItemsFemale);
+}
+
+static void SpriteCB_SkinPreview(struct Sprite *sprite)
+{
+}
+
+static void InitSkinPreviewSprite(u8 taskId, u8 spriteId)
+{
+    struct Sprite *sprite;
+
+    if (spriteId == MAX_SPRITES)
+        return;
+
+    sprite = &gSprites[spriteId];
+    sprite->oam.priority = 0;
+    sprite->oam.affineMode = ST_OAM_AFFINE_DOUBLE;
+    sprite->oam.matrixNum = AllocOamMatrix();
+    sprite->affineAnimPaused = TRUE;
+    SetOamMatrixRotationScaling(sprite->oam.matrixNum, 128, 128, 0);
+    CalcCenterToCornerVec(sprite, sprite->oam.shape, sprite->oam.size, sprite->oam.affineMode);
+    StartSpriteAnim(sprite, 0);
+}
+
+static void OpenSkinPreview(u8 taskId)
+{
+    u16 savedSkin = gSaveBlock2Ptr->optionsPlayerSkin;
+    u8 savedGender = gSaveBlock2Ptr->playerGender;
+
+    FreeAllSpritePalettes();
+
+    gSaveBlock2Ptr->playerGender = MALE;
+
+    gSaveBlock2Ptr->optionsPlayerSkin = OPTIONS_PLAYER_SKIN_BRENDAN;
+    gTasks[taskId].tPreviewSpriteDefault = CreateObjectGraphicsSprite(OBJ_EVENT_GFX_BRENDAN_NORMAL, SpriteCB_SkinPreview, 120, 64, 0);
+
+    gSaveBlock2Ptr->optionsPlayerSkin = OPTIONS_PLAYER_SKIN_CUSTOM;
+    gTasks[taskId].tPreviewSpriteCustom = CreateObjectGraphicsSprite(OBJ_EVENT_GFX_BRENDAN_NORMAL, SpriteCB_SkinPreview, 120, 64, 0);
+
+    gSaveBlock2Ptr->optionsPlayerSkin = savedSkin;
+    gSaveBlock2Ptr->playerGender = savedGender;
+
+    InitSkinPreviewSprite(taskId, gTasks[taskId].tPreviewSpriteDefault);
+    InitSkinPreviewSprite(taskId, gTasks[taskId].tPreviewSpriteCustom);
+
+    gTasks[taskId].tPreviewOpen = TRUE;
+    SetGpuReg(REG_OFFSET_WININ, WININ_WIN0_BG0 | WININ_WIN0_OBJ);
+    SetGpuReg(REG_OFFSET_WINOUT, WINOUT_WIN01_BG0 | WINOUT_WIN01_BG1 | WINOUT_WIN01_OBJ | WINOUT_WIN01_CLR);
+    PutWindowTilemap(WIN_PREVIEW);
+    UpdateSkinPreview(taskId);
+}
+
+static void CloseSkinPreview(u8 taskId)
+{
+    u8 sprites[2];
+    u8 i;
+
+    sprites[0] = gTasks[taskId].tPreviewSpriteDefault;
+    sprites[1] = gTasks[taskId].tPreviewSpriteCustom;
+
+    for (i = 0; i < 2; i++)
+    {
+        if (sprites[i] != MAX_SPRITES)
+        {
+            FreeSpriteOamMatrix(&gSprites[sprites[i]]);
+            DestroySprite(&gSprites[sprites[i]]);
+        }
+    }
+
+    gTasks[taskId].tPreviewSpriteDefault = MAX_SPRITES;
+    gTasks[taskId].tPreviewSpriteCustom = MAX_SPRITES;
+    FreeAllSpritePalettes();
+
+    ClearWindowTilemap(WIN_PREVIEW);
+    SetGpuReg(REG_OFFSET_WININ, WININ_WIN0_BG0);
+    SetGpuReg(REG_OFFSET_WINOUT, WINOUT_WIN01_BG0 | WINOUT_WIN01_BG1 | WINOUT_WIN01_CLR);
+    DrawBgWindowFrames();
+
+    gTasks[taskId].tPreviewOpen = FALSE;
+    DrawVisibleOptionMenu(taskId);
+    HighlightOptionMenuItem(gTasks[taskId].tMenuSelection - gTasks[taskId].tScrollOffset);
+}
+
+static void UpdateSkinPreview(u8 taskId)
+{
+    bool8 showCustom = (gTasks[taskId].tPlayerSkin == OPTIONS_PLAYER_SKIN_CUSTOM);
+
+    if (gTasks[taskId].tPreviewSpriteDefault != MAX_SPRITES)
+        gSprites[gTasks[taskId].tPreviewSpriteDefault].invisible = showCustom;
+    if (gTasks[taskId].tPreviewSpriteCustom != MAX_SPRITES)
+        gSprites[gTasks[taskId].tPreviewSpriteCustom].invisible = !showCustom;
+
+    DrawSkinPreviewWindow(taskId);
+}
+
+static void DrawSkinPreviewWindow(u8 taskId)
+{
+    FillWindowPixelBuffer(WIN_PREVIEW, PIXEL_FILL(1));
+    AddTextPrinterParameterized(WIN_PREVIEW, FONT_NORMAL, gText_PlayerSkin, 8, 4, TEXT_SKIP_DRAW, NULL);
+
+    if (gTasks[taskId].tPlayerSkin == OPTIONS_PLAYER_SKIN_CUSTOM)
+        AddTextPrinterParameterized(WIN_PREVIEW, FONT_NORMAL, gText_PlayerSkinCustom, 8, 76, TEXT_SKIP_DRAW, NULL);
+    else
+        AddTextPrinterParameterized(WIN_PREVIEW, FONT_NORMAL, gText_PlayerSkinBrendan, 8, 76, TEXT_SKIP_DRAW, NULL);
+
+    CopyWindowToVram(WIN_PREVIEW, COPYWIN_FULL);
+}
+
 static void DrawHeaderText(void)
 {
     FillWindowPixelBuffer(WIN_HEADER, PIXEL_FILL(1));
@@ -678,13 +868,19 @@ static void DrawVisibleOptionMenu(u8 taskId)
 {
     u8 i;
     u8 scrollOffset = gTasks[taskId].tScrollOffset;
+    u8 count = GetOptionMenuItemCount();
+    const u8 *items = GetOptionMenuItems();
 
     FillWindowPixelBuffer(WIN_OPTIONS, PIXEL_FILL(1));
     for (i = 0; i < VISIBLE_MENU_ITEMS; i++)
     {
-        u8 item = scrollOffset + i;
+        u8 item;
         u8 y = i * 16;
 
+        if (scrollOffset + i >= count)
+            continue;
+
+        item = items[scrollOffset + i];
         AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, sOptionMenuItemsNames[item], 8, y + 1, TEXT_SKIP_DRAW, NULL);
         switch (item)
         {

@@ -1964,7 +1964,7 @@ const struct ObjectEventGraphicsInfo *GetObjectEventGraphicsInfo(u8 graphicsId)
         return gMauvilleOldManGraphicsInfoPointers[bard];
     }
 
-    if (gSaveBlock2Ptr->optionsPlayerSkin == OPTIONS_PLAYER_SKIN_CUSTOM)
+    if (gSaveBlock2Ptr->playerGender == MALE && gSaveBlock2Ptr->optionsPlayerSkin == OPTIONS_PLAYER_SKIN_CUSTOM)
     {
         const struct ObjectEventGraphicsInfo *customInfo = GetCustomBrendanGraphicsInfo(graphicsId);
 
